@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Drive - Synthetic Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&family=Inter:wght@300;400;600&display=swap');
+
+        body {
+            background-color: #050505;
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+            overflow: hidden;
+            margin: 0;
+            user-select: none;
+        }
+
+        .orbitron { font-family: 'Orbitron', sans-serif; }
+
+        /* Synthetic Road Construction */
+        #sim-container {
+            position: fixed;
+            inset: 0;
+            z-index: -1;
+            background: linear-gradient(to bottom, #020617 0%, #1e1b4b 50%, #0f172a 100%);
+            perspective: 800px;
+            overflow: hidden;
+        }
+
+        .horizon-glow {
+            position: absolute;
+            top: 45%;
+            width: 100%;
+            height: 100px;
+            background: radial-gradient(ellipse at center, rgba(0, 255, 242, 0.15) 0%, transparent 70%);
+            filter: blur(20px);
+        }
+
+        .road {
+            position: absolute;
+            bottom: 0;
+            left: 50%;
+            width: 200%;
+            height: 60%;
+            background: #111;
+            transform: translateX(-50%) rotateX(60deg);
+            transform-origin: bottom center;
+            border-left: 10px solid #334155;
+            border-right: 10px solid #334155;
+            overflow: hidden;
+        }
+
+        .lane-line {
+            position: absolute;
+            left: 50%;
+            top: -100%;
+            width: 8px;
+            height: 200%;
+            background: repeating-linear-gradient(to bottom, transparent, transparent 50px, #fde047 50px, #fde047 150px);
+            transform: translateX(-50%);
+            animation: move-road 1s linear infinite;
+            animation-play-state: paused;
+        }
+
+        @keyframes move-road {
+            from { top: -100%; }
+            to { top: 0%; }
+        }
+
+        /* Simulated Vehicles */
+        .sim-car {
+            position: absolute;
+            width: 120px;
+            height: 70px;
+            background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+            border: 1px solid rgba(0, 255, 242, 0.3);
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+        }
+
+        /* Taillights */
+        .sim-car::before, .sim-car::after {
+            content: '';
+            position: absolute;
+            bottom: 10px;
+            width: 15px;
+            height: 6px;
+            background: #450a0a;
+            border-radius: 2px;
+            transition: all 0.2s;
+        }
+        .sim-car::before { left: 10px; }
+        .sim-car::after { right: 10px; }
+
+        .braking::before, .braking::after {
+            background: #ff0000;
+            box-shadow: 0 0 15px #ff0000;
+        }
+
+        .target-reticle {
+            position: absolute;
+            inset: -15px;
+            border: 1px dashed rgba(0, 255, 242, 0.4);
+            border-radius: 8px;
+            transition: all 0.3s;
+        }
+
+        .hazard-active .target-reticle {
+            border-color: #ef4444;
+            border-style: solid;
+            inset: -20px;
+            background: rgba(239, 68, 68, 0.05);
+        }
+
+        .target-reticle::before {
+            content: '';
+            position: absolute;
+            top: -2px; left: -2px; width: 12px; height: 12px;
+            border-top: 3px solid #00fff2; border-left: 3px solid #00fff2;
+        }
+        .hazard-active .target-reticle::before {
+            border-color: #ef4444;
+        }
+
+        .alert-bg {
+            animation: alert-flash 0.4s infinite alternate;
+        }
+
+        @keyframes alert-flash {
+            from { background: transparent; }
+            to { background: rgba(220, 38, 38, 0.2); }
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="sim-container">
+        <div class="horizon-glow"></div>
+        <div class="road">
+            <div id="lane-line" class="lane-line"></div>
+        </div>
+        <!-- Scene Layer for Vehicles -->
+        <div id="scene-layer" class="absolute inset-0 pointer-events-none"></div>
+    </div>
+
+    <!-- HUD Overlay -->
+    <div class="relative h-screen flex flex-col justify-between p-6 pointer-events-none">
+        
+        <div class="flex justify-between items-start pointer-events-auto">
+            <div class="bg-black/80 backdrop-blur-md p-4 rounded-xl border border-white/10">
+                <h1 class="orbitron text-cyan-400 text-xl font-bold tracking-widest">NEURAL_DRIVE v3.0</h1>
+                <p id="status-msg" class="text-[10px] text-slate-400 orbitron">SIMULATION READY // IDLE</p>
+            </div>
+            
+            <div class="flex flex-col items-end gap-2">
+                <div class="flex items-center gap-3 bg-black/60 backdrop-blur-md px-4 py-2 rounded-full border border-white/10">
+                    <span id="ai-status" class="text-[10px] orbitron text-green-400">AI ACTIVE</span>
+                    <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Warning Message -->
+        <div id="alert-banner" class="hidden flex flex-col items-center justify-center pointer-events-none">
+            <div class="bg-red-600/90 backdrop-blur-lg border-2 border-white px-10 py-6 rounded-2xl shadow-[0_0_50px_rgba(220,38,38,0.5)]">
+                <h2 class="orbitron text-4xl font-bold text-white text-center">COLLISION ALERT</h2>
+                <p class="text-center font-bold text-xl mt-2 text-white">PREDICTIVE BRAKING IN: <span id="countdown">5.0</span>s</p>
+                <div class="w-full bg-white/20 h-2 mt-4 rounded-full overflow-hidden">
+                    <div id="countdown-bar" class="bg-white h-full" style="width: 100%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Controls -->
+        <div class="grid grid-cols-3 gap-6 pointer-events-auto items-end">
+            
+            <div class="bg-black/80 backdrop-blur-xl p-4 rounded-2xl border border-white/10 min-w-[200px]">
+                <span class="text-[10px] orbitron text-slate-500">OBJECT RECOGNITION</span>
+                <div id="object-list" class="text-[9px] mt-2 space-y-1 font-mono text-cyan-500/80">
+                    <div>> ROAD_SURFACE: 99%</div>
+                    <div>> LANE_MARKERS: 98%</div>
+                    <div id="obj-dist">> DISTANCE: N/A</div>
+                    <div id="obj-ttc">> TTC: N/A</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col items-center">
+                <div class="relative w-48 h-48 flex items-center justify-center">
+                    <svg class="absolute inset-0 w-full h-full -rotate-90">
+                        <circle cx="96" cy="96" r="80" stroke="rgba(255,255,255,0.05)" stroke-width="12" fill="none"/>
+                        <circle id="speed-ring" cx="96" cy="96" r="80" stroke="#06b6d4" stroke-width="12" fill="none" stroke-dasharray="502" stroke-dashoffset="502" stroke-linecap="round"/>
+                    </svg>
+                    <div class="text-center">
+                        <div id="speed-text" class="orbitron text-6xl font-bold">0</div>
+                        <div class="orbitron text-xs text-cyan-400 tracking-tighter">KM/H</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-3">
+                <button id="sim-toggle" class="bg-cyan-600 hover:bg-cyan-500 text-white orbitron py-4 px-6 rounded-xl font-bold transition-all transform active:scale-95 shadow-lg shadow-cyan-900/20">
+                    INITIATE DRIVE
+                </button>
+                <p class="text-[9px] text-center text-slate-500 orbitron uppercase font-bold">Hold to accelerate — Close the gap to test AI</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const simToggle = document.getElementById('sim-toggle');
+        const laneLine = document.getElementById('lane-line');
+        const speedText = document.getElementById('speed-text');
+        const speedRing = document.getElementById('speed-ring');
+        const alertBanner = document.getElementById('alert-banner');
+        const countdownVal = document.getElementById('countdown');
+        const countdownBar = document.getElementById('countdown-bar');
+        const sceneLayer = document.getElementById('scene-layer');
+        const statusMsg = document.getElementById('status-msg');
+        const objDistDisplay = document.getElementById('obj-dist');
+        const objTtcDisplay = document.getElementById('obj-ttc');
+
+        let speed = 0;
+        let isDriving = false;
+        let isEmergency = false;
+        let synth = window.speechSynthesis;
+
+        // Lead Vehicle State
+        let leadVehicle = null;
+        let relativeDistance = 150; // Distance in arbitrary units
+        const leadBaseSpeed = 60;   // Lead car tries to stay at 60km/h
+
+        function speak(text) {
+            const utter = new SpeechSynthesisUtterance(text);
+            utter.rate = 1.2;
+            synth.speak(utter);
+        }
+
+        function initLeadVehicle() {
+            const car = document.createElement('div');
+            car.className = 'sim-car';
+            car.innerHTML = `
+                <div class="target-reticle"></div>
+                <div class="absolute -top-10 left-0 w-max text-[10px] orbitron bg-black/60 text-cyan-400 border border-cyan-500/30 px-2 py-1 rounded backdrop-blur-sm">
+                    ID: LEAD_UNIT_01 | <span id="car-dist">150m</span>
+                </div>
+            `;
+            sceneLayer.appendChild(car);
+            leadVehicle = car;
+        }
+
+        function update() {
+            // Player Speed Logic
+            if (isDriving && !isEmergency) {
+                speed = Math.min(speed + 0.4, 130);
+            } else if (!isEmergency) {
+                speed = Math.max(speed - 0.2, 0);
+            }
+
+            // Lead Vehicle Physics
+            if (leadVehicle) {
+                // The gap closes if player speed > lead car speed
+                const deltaV = speed - leadBaseSpeed;
+                relativeDistance -= (deltaV / 30);
+
+                // Boundary for simulation: keep it visible but allow crash
+                if (relativeDistance > 200) relativeDistance = 200;
+                
+                // Visual Rendering
+                // Distance 0 = scale 10, distance 200 = scale 0.5
+                const scale = Math.max(0.5, 8 - (relativeDistance / 20));
+                const top = 45 + (10 - scale) * 5; 
+                
+                leadVehicle.style.transform = `translateX(-50%) scale(${scale})`;
+                leadVehicle.style.left = '50%';
+                leadVehicle.style.top = `${top}%`;
+                
+                document.getElementById('car-dist').textContent = `${Math.max(0, Math.floor(relativeDistance))}m`;
+                objDistDisplay.textContent = `> DISTANCE: ${Math.max(0, relativeDistance.toFixed(1))}m`;
+
+                // AI Prediction Logic
+                if (deltaV > 0 && relativeDistance > 0) {
+                    const ttc = relativeDistance / (deltaV / 3.6); // Time to collision in seconds
+                    objTtcDisplay.textContent = `> TTC: ${ttc.toFixed(1)}s`;
+
+                    // TRIGGER: If AI predicts collision in less than 6 seconds (giving 1s buffer before alert)
+                    if (ttc < 5.5 && !isEmergency && speed > 70) {
+                        triggerHazard();
+                    }
+                } else {
+                    objTtcDisplay.textContent = `> TTC: STABLE`;
+                }
+            }
+
+            // HUD Updates
+            speedText.textContent = Math.floor(speed);
+            const offset = 502 - (speed / 180) * 502;
+            speedRing.style.strokeDashoffset = offset;
+
+            // Road Animation
+            if (speed > 0) {
+                laneLine.style.animationPlayState = 'running';
+                laneLine.style.animationDuration = `${Math.max(0.05, 1.5 - (speed/80))}s`;
+            } else {
+                laneLine.style.animationPlayState = 'paused';
+            }
+
+            requestAnimationFrame(update);
+        }
+
+        function triggerHazard() {
+            isEmergency = true;
+            statusMsg.textContent = "CRITICAL: COLLISION TRAJECTORY DETECTED";
+            statusMsg.classList.add('text-red-500');
+            
+            leadVehicle.classList.add('hazard-active');
+            leadVehicle.classList.add('braking'); // Visual brake lights
+            
+            speak("Collision predicted in five seconds. Initiating emergency override braking.");
+            
+            document.body.classList.add('alert-bg');
+            alertBanner.classList.remove('hidden');
+            
+            let timeLeft = 5.0;
+            const timer = setInterval(() => {
+                timeLeft -= 0.1;
+                countdownVal.textContent = timeLeft.toFixed(1);
+                countdownBar.style.width = `${(timeLeft / 5) * 100}%`;
+
+                // Force deceleration during "predictive window"
+                speed = Math.max(speed - 2.5, 0);
+
+                if (timeLeft <= 0 || speed <= 10) {
+                    clearInterval(timer);
+                    speed = 0; 
+                    isEmergency = false;
+                    alertBanner.classList.add('hidden');
+                    document.body.classList.remove('alert-bg');
+                    leadVehicle.classList.remove('hazard-active');
+                    leadVehicle.classList.remove('braking');
+                    
+                    statusMsg.textContent = "SYSTEM_RECOVERY: SAFE";
+                    statusMsg.classList.remove('text-red-500');
+                    relativeDistance = 100; // Reset gap
+                    speak("Vehicle velocity zeroed. Safety protocol successful.");
+                }
+            }, 100);
+        }
+
+        const startAction = () => { 
+            isDriving = true; 
+            statusMsg.textContent = "DRIVE_ENGAGED // TRACKING_LEAD_UNIT";
+        };
+        const stopAction = () => { isDriving = false; };
+
+        simToggle.addEventListener('mousedown', startAction);
+        simToggle.addEventListener('mouseup', stopAction);
+        simToggle.addEventListener('touchstart', (e) => { e.preventDefault(); startAction(); });
+        simToggle.addEventListener('touchend', (e) => { e.preventDefault(); stopAction(); });
+
+        initLeadVehicle();
+        update();
+    </script>
+</body>
+</html>
